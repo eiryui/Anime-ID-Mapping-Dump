@@ -1,0 +1,115 @@
+name: DB-Dump - Status
+
+# Checks the database every 6 hours and updates the stats block in README.md.
+# Also runs after every dump. It only reads from the database.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["DB-Dump - Weekly", "DB-Dump - Manual"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: status
+  cancel-in-progress: false
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MAIN_TABLE: ${{ vars.MAIN_TABLE || '' }}
+      ID_COLUMN: ${{ vars.ID_COLUMN || 'id' }}
+      EXCLUDE_TABLES: ${{ vars.EXCLUDE_TABLES || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect stats and update the README block
+        run: |
+          set -uo pipefail
+          export PGCONNECT_TIMEOUT=15
+          command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq postgresql-client; }
+
+          export ONLINE=false TABLE="" TOTAL="" MINID="" MAXID="" DBSIZE="" TABLES=""
+          if psql "$DATABASE_URL" -X -Atc 'select 1' >/dev/null 2>&1; then
+            ONLINE=true
+            DBSIZE=$(psql "$DATABASE_URL" -X -Atc 'select pg_database_size(current_database())' 2>/dev/null)
+            # Tables that go into the dump: every base table in public except EXCLUDE_TABLES
+            TABLES=$(psql "$DATABASE_URL" -X -At -v ex="${EXCLUDE_TABLES// /}" 2>/dev/null <<'SQL'
+          select count(*) from information_schema.tables
+          where table_schema = 'public' and table_type = 'BASE TABLE'
+            and table_name::text <> all (string_to_array(:'ex', ','));
+          SQL
+            )
+            if TABLE=$(bash .github/scripts/resolve-table.sh 2>/dev/null) \
+               && [[ "$ID_COLUMN" =~ ^[A-Za-z0-9_]+$ ]]; then
+              TOTAL=$(psql "$DATABASE_URL" -X -Atc "select count(*) from public.\"$TABLE\"" 2>/dev/null)
+              range=$(psql "$DATABASE_URL" -X -At -F '|' -c "select min(\"$ID_COLUMN\"), max(\"$ID_COLUMN\") from public.\"$TABLE\"" 2>/dev/null) || range=""
+              IFS='|' read -r MINID MAXID <<< "$range"
+            else
+              TABLE=""
+            fi
+          fi
+
+          export REL_TAG REL_URL
+          REL_TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null)
+          REL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${REL_TAG}"
+
+          dow=$(date -u +%u); add=$(( (6 - dow + 7) % 7 )); [ "$add" -eq 0 ] && add=7
+          export NEXT="$(date -u -d "+${add} days" +%F) 00:00 UTC"
+
+          python3 - <<'PY'
+          import os, re
+          e = os.environ
+
+          def size(b):
+              try:
+                  b = float(b)
+              except ValueError:
+                  return "n/a"
+              return f"{b/1e9:.2f} GB" if b >= 1e9 else f"{b/1e6:.1f} MB"
+
+          def num(v):
+              return f"{int(v):,}" if v.isdigit() else "n/a"
+
+          text = open("README.md").read()
+          m = re.search(r"<!-- STATS:START -->\n(.*?)\n<!-- STATS:END -->", text, flags=re.S)
+          if not m:
+              raise SystemExit("README.md has no STATS markers")
+
+          if e["ONLINE"] == "true":
+              rel = f"[{e['REL_TAG']}]({e['REL_URL']})" if e["REL_TAG"] else "none yet"
+              rng = f"{e['MINID']} to {e['MAXID']}" if e["MINID"] or e["MAXID"] else "n/a"
+              rows = ["| | |", "|---|---|", "| Database | online |"]
+              if e["TABLE"]:
+                  rows += [f"| Main table | `{e['TABLE']}` |",
+                           f"| Rows in main table | {num(e['TOTAL'])} |",
+                           f"| ID range | {rng} |"]
+              rows += [f"| Tables dumped | {num(e['TABLES'])} |",
+                       f"| Database size | {size(e['DBSIZE'])} |",
+                       f"| Latest release | {rel} |",
+                       f"| Next dump | {e['NEXT']} |"]
+              block = "\n".join(rows)
+          else:
+              # Offline: keep the last known numbers, only flip the status row.
+              block = m.group(1)
+              if "| Database |" in block:
+                  block = re.sub(r"\| Database \|.*\|", "| Database | offline (last known values) |", block, count=1)
+              else:
+                  block = "| | |\n|---|---|\n| Database | offline |"
+
+          text = text[:m.start()] + f"<!-- STATS:START -->\n{block}\n<!-- STATS:END -->" + text[m.end():]
+          open("README.md", "w").write(text)
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git diff --cached --quiet || { git commit -m "Update stats" && git pull --rebase -q && git push; } \
+            || echo "::warning::Could not push README (branch protection?)"

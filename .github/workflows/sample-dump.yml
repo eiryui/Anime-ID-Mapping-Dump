@@ -1,0 +1,99 @@
+name: DB-Dump - Sample dump
+
+# Commits sample/sample.sql: the definition of the main table plus a few rows as
+# plain SQL, so people can see the structure without downloading a release.
+# Runs after the weekly update, after a manual dump, and from its own button.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["DB-Dump - Weekly", "DB-Dump - Manual"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sample-dump
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SAMPLE_SIZE: ${{ vars.SAMPLE_SIZE || '20' }}
+      MAIN_TABLE: ${{ vars.MAIN_TABLE || '' }}
+      ID_COLUMN: ${{ vars.ID_COLUMN || 'id' }}
+      # Optional: rows are picked highest value first. Without it, lowest ID first.
+      SORT_COLUMN: ${{ vars.SORT_COLUMN || '' }}
+      # pg_dump client version. Must be equal to or newer than the server.
+      PG_VERSION: ${{ vars.PG_VERSION || '18' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-client-${PG_VERSION}"
+          # The runner ships PostgreSQL 16 and it wins on PATH. Put the version we just installed first.
+          echo "/usr/lib/postgresql/${PG_VERSION}/bin" >> "$GITHUB_PATH"
+          "/usr/lib/postgresql/${PG_VERSION}/bin/pg_dump" --version
+
+      - name: Build sample/sample.sql
+        run: |
+          set -euo pipefail
+          export PGCONNECT_TIMEOUT=15
+          [[ "$SAMPLE_SIZE" =~ ^[0-9]+$ ]] || { echo "::error::SAMPLE_SIZE must be a number"; exit 1; }
+          [[ "$ID_COLUMN" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::ID_COLUMN must be a plain column name"; exit 1; }
+          [[ -z "$SORT_COLUMN" || "$SORT_COLUMN" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::SORT_COLUMN must be a plain column name"; exit 1; }
+          psql "$DATABASE_URL" -X -Atqc 'select 1' >/dev/null \
+            || { echo "::error::Cannot connect to the database. Check DATABASE_URL (use a pooler or IPv4 connection string)."; exit 1; }
+
+          table=$(bash .github/scripts/resolve-table.sh)
+          qt="public.\"$table\""
+          if [ -n "$SORT_COLUMN" ]; then sortc="$SORT_COLUMN"; dir=desc; else sortc="$ID_COLUMN"; dir=asc; fi
+          vars=(-v ON_ERROR_STOP=1 -v n="$SAMPLE_SIZE" -v qt="$qt" -v idc="$ID_COLUMN" -v sortc="$sortc" -v dir="$dir")
+
+          ids=$(psql "$DATABASE_URL" -X -Atq "${vars[@]}" <<'SQL'
+          with r as (
+            select :"idc"::text as id,
+                   row_number() over (order by :"sortc" :dir nulls last, :"idc") as rn
+            from :qt
+            order by :"sortc" :dir nulls last, :"idc"
+            limit :n)
+          select string_agg(id, ', ' order by rn) from r;
+          SQL
+          )
+
+          mkdir -p sample
+          {
+            echo "-- Database dump sample"
+            echo "-- table:     public.${table}"
+            echo "-- rows:      ${SAMPLE_SIZE} (ordered by ${sortc} ${dir})"
+            echo "-- ids:       ${ids}"
+            echo "-- generated: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges --table="$qt"
+            echo
+            psql "$DATABASE_URL" -X -Atq "${vars[@]}" -v tbl="$table" <<'SQL'
+          select format('INSERT INTO public.%I SELECT * FROM jsonb_populate_record(NULL::public.%I, %L);',
+                        :'tbl', :'tbl', to_jsonb(t))
+          from (select * from :qt order by :"sortc" :dir nulls last, :"idc" limit :n) t;
+          SQL
+          } > sample/sample.sql
+          [ "$(grep -c '^INSERT INTO' sample/sample.sql)" -gt 0 ] || { echo "No rows sampled." >&2; exit 1; }
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sample/sample.sql
+          git diff --cached --quiet || { git commit -m "Update sample dump" && git pull --rebase -q && git push; }
