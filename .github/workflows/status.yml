@@ -25,7 +25,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       MAIN_TABLE: ${{ vars.MAIN_TABLE || '' }}
-      ID_COLUMN: ${{ vars.ID_COLUMN || 'id' }}
+      ID_COLUMN: ${{ vars.ID_COLUMN || '' }}
       EXCLUDE_TABLES: ${{ vars.EXCLUDE_TABLES || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -48,9 +48,9 @@ jobs:
           SQL
             )
             if TABLE=$(bash .github/scripts/resolve-table.sh 2>/dev/null) \
-               && [[ "$ID_COLUMN" =~ ^[A-Za-z0-9_]+$ ]]; then
+               && ID_COL=$(bash .github/scripts/resolve-id-column.sh "$TABLE" 2>/dev/null); then
               TOTAL=$(psql "$DATABASE_URL" -X -Atc "select count(*) from public.\"$TABLE\"" 2>/dev/null)
-              range=$(psql "$DATABASE_URL" -X -At -F '|' -c "select min(\"$ID_COLUMN\"), max(\"$ID_COLUMN\") from public.\"$TABLE\"" 2>/dev/null) || range=""
+              range=$(psql "$DATABASE_URL" -X -At -F '|' -c "select min(\"$ID_COL\"), max(\"$ID_COL\") from public.\"$TABLE\"" 2>/dev/null) || range=""
               IFS='|' read -r MINID MAXID <<< "$range"
             else
               TABLE=""

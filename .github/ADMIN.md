@@ -46,7 +46,7 @@ Check that your first dump succeeds with this role before relying on it.
 |---|---|---|
 | `EXCLUDE_TABLES` | none | Comma-separated tables in `public` to leave out of every file, e.g. `jobs,api_keys`. Use this for anything private |
 | `MAIN_TABLE` | the public table with the most rows | The table shown in the README stats and in `sample/sample.sql`. Set it if the guess is wrong |
-| `ID_COLUMN` | `id` | ID column of the main table (stats range and sample ordering) |
+| `ID_COLUMN` | first primary-key column of the main table, else `id` | ID column of the main table (stats range and sample ordering) |
 | `SORT_COLUMN` | none | If set, the sample shows the rows with the highest value first. Without it, lowest ID first |
 | `SAMPLE_SIZE` | `20` | Rows in `sample/sample.sql` |
 | `KEEP_WEEKLY` | `0` (keep all) | Keep only the newest N weekly releases. Manual releases are never pruned |
@@ -100,8 +100,8 @@ The default assumes the database only holds public data. Everything in `public` 
 | 403 "Resource not accessible by integration" | Org or enterprise sets workflow permissions to read-only | The workflows request their own permissions, so first try re-running. If it persists, an org owner sets Org settings > Actions > General > Workflow permissions to read and write |
 | README or `sample/sample.sql` not updating, only a warning in the log | Branch protection or a ruleset blocks the bot push | Exempt `github-actions[bot]` or allow it to bypass |
 | README stats show the wrong table | `MAIN_TABLE` not set and the guess was wrong | Set `MAIN_TABLE` |
-| Stats show `n/a` for the ID range | `ID_COLUMN` does not exist in the main table | Set `ID_COLUMN` |
-| Sample workflow fails | Main table is empty, or `ID_COLUMN` / `SORT_COLUMN` is not a column of it | Check the variables |
+| Stats show `n/a` for the ID range | `ID_COLUMN` is set to a column the main table does not have | Fix or remove the `ID_COLUMN` variable |
+| Sample workflow fails with `column "..." does not exist` | `ID_COLUMN` or `SORT_COLUMN` is set to a column the main table does not have, or the variable was added under Secrets instead of Variables | Fix the variable, or remove `ID_COLUMN` to auto-detect |
 | Release has far fewer rows than the previous one | The mapping project was reset or points at a different database | Check the row counts, delete the bad release and re-run Manual once the data is right |
 | Release upload fails on a large file | Over the 2 GB asset limit | Drop the file that is too big (for example the `.duckdb`) from `_dump.yml` |
 
@@ -127,6 +127,7 @@ The default assumes the database only holds public data. Everything in `public` 
     build-manifest.py   Row counts and MANIFEST
     export-formats.py   SQLite and DuckDB exports
     resolve-table.sh    Picks the main table for stats and sample
+    resolve-id-column.sh  Picks the ID column of the main table
 sample/sample.sql       Main table definition and sample rows (generated)
 SETUP.md                Public guide: using the dumps
 ```

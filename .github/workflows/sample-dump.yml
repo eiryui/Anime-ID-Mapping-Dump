@@ -25,7 +25,8 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       SAMPLE_SIZE: ${{ vars.SAMPLE_SIZE || '20' }}
       MAIN_TABLE: ${{ vars.MAIN_TABLE || '' }}
-      ID_COLUMN: ${{ vars.ID_COLUMN || 'id' }}
+      # Optional: without it the first primary-key column of the main table is used
+      ID_COLUMN: ${{ vars.ID_COLUMN || '' }}
       # Optional: rows are picked highest value first. Without it, lowest ID first.
       SORT_COLUMN: ${{ vars.SORT_COLUMN || '' }}
       # pg_dump client version. Must be equal to or newer than the server.
@@ -52,15 +53,15 @@ jobs:
           set -euo pipefail
           export PGCONNECT_TIMEOUT=15
           [[ "$SAMPLE_SIZE" =~ ^[0-9]+$ ]] || { echo "::error::SAMPLE_SIZE must be a number"; exit 1; }
-          [[ "$ID_COLUMN" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::ID_COLUMN must be a plain column name"; exit 1; }
           [[ -z "$SORT_COLUMN" || "$SORT_COLUMN" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::SORT_COLUMN must be a plain column name"; exit 1; }
           psql "$DATABASE_URL" -X -Atqc 'select 1' >/dev/null \
             || { echo "::error::Cannot connect to the database. Check DATABASE_URL (use a pooler or IPv4 connection string)."; exit 1; }
 
           table=$(bash .github/scripts/resolve-table.sh)
           qt="public.\"$table\""
-          if [ -n "$SORT_COLUMN" ]; then sortc="$SORT_COLUMN"; dir=desc; else sortc="$ID_COLUMN"; dir=asc; fi
-          vars=(-v ON_ERROR_STOP=1 -v n="$SAMPLE_SIZE" -v qt="$qt" -v idc="$ID_COLUMN" -v sortc="$sortc" -v dir="$dir")
+          idc=$(bash .github/scripts/resolve-id-column.sh "$table")
+          if [ -n "$SORT_COLUMN" ]; then sortc="$SORT_COLUMN"; dir=desc; else sortc="$idc"; dir=asc; fi
+          vars=(-v ON_ERROR_STOP=1 -v n="$SAMPLE_SIZE" -v qt="$qt" -v idc="$idc" -v sortc="$sortc" -v dir="$dir")
 
           ids=$(psql "$DATABASE_URL" -X -Atq "${vars[@]}" <<'SQL'
           with r as (
