@@ -5,7 +5,7 @@ Weekly dumps of the anime ID mapping database as PostgreSQL, SQLite and DuckDB f
 <!-- STATS:START -->
 | | |
 |---|---|
-| Database | online |
+| Database | offline (last known values) |
 | Main table | `mapping` |
 | Rows in main table | 17,162 |
 | ID range | 1 to 20576 |
