@@ -2,13 +2,13 @@
 -- table:     public.mapping
 -- rows:      20 (ordered by anidb_id asc)
 -- ids:       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
--- generated: 2026-12-12 13:45 UTC
+-- generated: 2026-12-16 19:31 UTC
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict M9UZhbYfM517QqbhhjCoPXZeiuic1PRAnvbxxkeC4Fc1UiATL0m0TfvuwpvQa4f
+\restrict gfSffyUIizUXIR9pTROn79OdMnoSCm264UotOciTi8IFxS2mxeSwGLIfxNKmQTG
 
 -- Dumped from database version 17.2
 -- Dumped by pg_dump version 18.7 (Ubuntu 18.7-1.pgdg26.04+5)
@@ -78,7 +78,7 @@ ALTER TABLE ONLY public.mapping
 -- PostgreSQL database dump complete
 --
 
-\unrestrict M9UZhbYfM517QqbhhjCoPXZeiuic1PRAnvbxxkeC4Fc1UiATL0m0TfvuwpvQa4f
+\unrestrict gfSffyUIizUXIR9pTROn79OdMnoSCm264UotOciTi8IFxS2mxeSwGLIfxNKmQTG
 
 
 INSERT INTO public.mapping SELECT * FROM jsonb_populate_record(NULL::public.mapping, '{"type": "TV", "title": "Seikai no Monshou", "airing": false, "mal_id": 290, "source": "anime-lists-xml", "tvdb_id": 72025, "anidb_id": 1, "imdb_ids": ["tt0286390"], "kitsu_id": 265, "simkl_id": 36462, "anilist_id": 290, "tmdb_tv_id": 26209, "updated_at": "2026-12-05T01:01:17.263+00:00", "anisearch_id": 3039, "livechart_id": 4157, "mapping_list": null, "notifymoe_id": null, "tmdb_absolute": false, "tvdb_absolute": false, "tmdb_movie_ids": null, "anime_planet_id": "crest-of-the-stars", "next_episode_at": null, "episode_progress": null, "animecountdown_id": 36462, "animenewsnetwork_id": 14, "default_tmdb_season": 1, "default_tvdb_season": 1, "tmdb_episode_offset": 0, "tvdb_episode_offset": 0}');
