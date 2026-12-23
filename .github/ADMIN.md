@@ -6,7 +6,7 @@ How to set up the dump workflows in this repo. The workflows only read from the 
 mapping project --writes--> PostgreSQL --read by--> GitHub Actions (this repo)
                                                          |
                           Releases (dumps)  <--  Weekly / Manual
-                          README stats      <--  Status
+                          README stats      <--  Status (reads the latest release)
                           sample/sample.sql <--  Sample dump
 ```
 
@@ -67,7 +67,7 @@ Release files are named after the repo: a repo called `Anime-ID-Mapping-Dump` pr
 | Weekly | cron, Saturday 00:00 UTC | Dump, then release `weekly-YYYY-MM-DD` |
 | Manual | Run workflow button | Dump, then release `manual-YYYY-MM-DD-HHMM`. Separate from Weekly, so it never resets or skips the schedule |
 | `_dump.yml` | called by the two above | Shared logic: dumps PostgreSQL (`.dump` and `.sql`), exports SQLite and DuckDB, checks row counts, writes release notes, creates the release, prunes |
-| Status | every 6 h, and after any dump | Checks the database and updates the README stats block |
+| Status | after any dump | Updates the README stats block from the latest release. No scheduled check |
 | Sample dump | after Weekly or Manual, or its own button | Commits `sample/sample.sql`: main table definition plus the sample rows |
 
 Weekly and Manual share a concurrency group, so overlapping runs queue instead of colliding.
@@ -83,7 +83,7 @@ All plain, uncompressed files. Nothing is zipped or encrypted.
 | SQLite | `<name>-<tag>.sqlite` | `export-formats.py`, data only |
 | DuckDB | `<name>-<tag>.duckdb` | `export-formats.py`, data only, tables in the `public` schema |
 
-Plus `MANIFEST-<tag>.json` and `SHA256SUMS-<tag>.txt`.
+Plus `MANIFEST-<tag>.json`, `STATS-<tag>.json` (the README numbers) and `SHA256SUMS-<tag>.txt`.
 
 The SQLite and DuckDB files are written in one read-only transaction, so they match each other exactly. The `.dump` is taken a moment earlier. The workflow then counts rows in every file and writes the manifest. If SQLite or DuckDB counts differ from Postgres, the run fails and nothing is released. A difference in the `.dump` only raises a warning and `all_match: false` (your mapping project writing during the dump can cause it). Each file must stay under GitHub's 2 GB release asset limit and the workflow warns if one does not. The `.sql` and `.duckdb` are the largest, so they are the first to drop if a release gets too big.
 
@@ -100,7 +100,7 @@ The default assumes the database only holds public data. Everything in `public` 
 | 403 "Resource not accessible by integration" | Org or enterprise sets workflow permissions to read-only | The workflows request their own permissions, so first try re-running. If it persists, an org owner sets Org settings > Actions > General > Workflow permissions to read and write |
 | README or `sample/sample.sql` not updating, only a warning in the log | Branch protection or a ruleset blocks the bot push | Exempt `github-actions[bot]` or allow it to bypass |
 | README stats show the wrong table | `MAIN_TABLE` not set and the guess was wrong | Set `MAIN_TABLE` |
-| Stats show `n/a` for the ID range | `ID_COLUMN` is set to a column the main table does not have | Fix or remove the `ID_COLUMN` variable |
+| Stats show `n/a` for the ID range or size | The release has no `STATS` file, or `ID_COLUMN` names a column the main table does not have | Run **Manual** once, after fixing or removing `ID_COLUMN` |
 | Sample workflow fails with `column "..." does not exist` | `ID_COLUMN` or `SORT_COLUMN` is set to a column the main table does not have, or the variable was added under Secrets instead of Variables | Fix the variable, or remove `ID_COLUMN` to auto-detect |
 | Release has far fewer rows than the previous one | The mapping project was reset or points at a different database | Check the row counts, delete the bad release and re-run Manual once the data is right |
 | Release upload fails on a large file | Over the 2 GB asset limit | Drop the file that is too big (for example the `.duckdb`) from `_dump.yml` |

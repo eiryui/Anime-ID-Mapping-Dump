@@ -31,6 +31,9 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # Comma-separated tables (in public) to leave out of every file, e.g. "jobs,api_keys"
       EXCLUDE_TABLES: ${{ vars.EXCLUDE_TABLES || '' }}
+      # Used for the README stats
+      MAIN_TABLE: ${{ vars.MAIN_TABLE || '' }}
+      ID_COLUMN: ${{ vars.ID_COLUMN || '' }}
 
     steps:
       - name: Check out the repo (for .github/scripts)
@@ -122,11 +125,36 @@ jobs:
           set -euo pipefail
           .export-venv/bin/python .github/scripts/build-manifest.py
 
+      - name: Save release stats (shown in the README)
+        run: |
+          set -euo pipefail
+          export DBSIZE=$(psql "$DATABASE_URL" -X -Atc 'select pg_database_size(current_database())')
+          export TABLE="" ID_COL=""
+          if TABLE=$(bash .github/scripts/resolve-table.sh); then
+            ID_COL=$(bash .github/scripts/resolve-id-column.sh "$TABLE") || ID_COL=""
+          fi
+          # Counts come from the exported SQLite file, so they match the download.
+          python3 - <<'PY'
+          import json, os, sqlite3
+          e = os.environ
+          s = {"tables": len(json.load(open("pg-counts.json"))["tables"]), "size_bytes": int(e["DBSIZE"])}
+          db = sqlite3.connect(f"{e['BASENAME']}.sqlite")
+          table, col = e["TABLE"], e["ID_COL"]
+          try:
+              s["total"] = db.execute(f'select count(*) from "{table}"').fetchone()[0]
+              s["table"] = table
+              if col in [r[1] for r in db.execute(f'pragma table_info("{table}")')]:
+                  s["min_id"], s["max_id"] = db.execute(f'select min("{col}"), max("{col}") from "{table}"').fetchone()
+          except sqlite3.Error:
+              print(f"::warning::Main table '{table}' is not in the export. Set the MAIN_TABLE variable.")
+          json.dump(s, open(f"STATS-{e['TAG']}.json", "w"))
+          PY
+
       - name: List files and checksum
         run: |
           set -euo pipefail
           # Plain, uncompressed files. No zip archives, no encryption.
-          files=("${BASENAME}.dump" "${BASENAME}.sql" "${BASENAME}.sqlite" "${BASENAME}.duckdb" "MANIFEST-${TAG}.json")
+          files=("${BASENAME}.dump" "${BASENAME}.sql" "${BASENAME}.sqlite" "${BASENAME}.duckdb" "MANIFEST-${TAG}.json" "STATS-${TAG}.json")
           printf '%s\n' "${files[@]}" > assets.txt
           sums="SHA256SUMS-${TAG}.txt"
           xargs sha256sum < assets.txt > "$sums"
@@ -149,6 +177,7 @@ jobs:
               *.sqlite)        echo "**SQLite**: one database file, data only" ;;
               *.duckdb)        echo "**DuckDB**: one database file with real types, data only" ;;
               MANIFEST-*.json) echo "Row counts per table in every file" ;;
+              STATS-*.json)    echo "Main table row count, ID range and database size at dump time" ;;
               SHA256SUMS-*)    echo "Checksums, verify with \`sha256sum -c\`" ;;
               *)               echo "" ;;
             esac
