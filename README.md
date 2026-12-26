@@ -5,14 +5,14 @@ Weekly dumps of the anime ID mapping database as PostgreSQL, SQLite and DuckDB f
 <!-- STATS:START -->
 | | |
 |---|---|
-| Database | online |
+| Data as of | 2026-12-26 (latest release) |
 | Main table | `mapping` |
 | Rows in main table | 17,153 |
 | ID range | 1 to 20576 |
 | Tables dumped | 12 |
-| Database size | 381.4 MB |
-| Latest release | [weekly-2026-12-19](https://github.com/eiryui/Anime-ID-Mapping-Dump/releases/tag/weekly-2026-12-19) |
-| Next dump | 2026-12-26 00:00 UTC |
+| Database size | 753.2 MB |
+| Latest release | [weekly-2026-12-26](https://github.com/eiryui/Anime-ID-Mapping-Dump/releases/tag/weekly-2026-12-26) |
+| Next dump | 2027-01-02 00:00 UTC |
 <!-- STATS:END -->
 
 Using the dumps: [SETUP.md](SETUP.md) covers picking a file and loading it into PostgreSQL, SQLite or DuckDB.
